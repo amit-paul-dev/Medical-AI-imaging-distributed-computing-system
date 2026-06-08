@@ -1,0 +1,24 @@
+# requirements.txt
+# Pin major versions for reproducibility — patch versions can update freely
+
+# Core ML
+torch>=2.1.0                # already in base image but listed for documentation
+timm>=0.9.0                 # 700+ pretrained ViT, CNN, Swin models
+torchvision>=0.16.0         # image transforms, datasets
+torchmetrics>=1.2.0         # accuracy, AUC-ROC, F1, Cohen's kappa, confusion matrix
+
+# Data handling
+numpy>=1.24.0
+pandas>=2.0.0               # reading labels.csv files
+Pillow>=10.0.0              # PIL image loading
+albumentations>=1.3.0       # alternative augmentation library (optional)
+
+# Firebase
+firebase-admin>=6.2.0       # Firestore Python SDK
+
+# Medical imaging (for BraTS NIfTI preprocessing)
+nibabel>=5.0.0              # reads .nii.gz MRI volume files
+
+# Utilities
+tqdm>=4.65.0                # progress bars
+scikit-learn>=1.3.0         # used for train/val split utilities
