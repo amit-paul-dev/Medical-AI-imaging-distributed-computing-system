@@ -1,0 +1,91 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{geometry}
+\usepackage{booktabs}
+\usepackage{caption}
+
+\geometry{margin=1in}
+
+\title{Thesis Progress Report \\ \large Decentralized Master-Worker Orchestration Platform for Heterogeneous Edge Compute Clusters in Medical AI Imaging}
+\author{Undergraduate Thesis Project}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This report outlines the progress made in developing a decentralized, fault-tolerant orchestration platform designed to train advanced medical imaging artificial intelligence (AI) models across a heterogeneous cluster of university laboratory edge nodes. The platform addresses the challenges of limited centralized compute by utilizing agentless SSH-based dispatch to distribute containerized training jobs. The system supports multiple deep learning architectures, including Vision Transformers (ViT) and Convolutional Neural Networks (CNNs), across diverse medical imaging modalities.
+\end{abstract}
+
+\section{Introduction}
+Training modern deep learning architectures on high-resolution medical imaging datasets is a computationally expensive task. Centralized compute resources are often scarce or oversubscribed. To mitigate this, we have developed a decentralized master-worker orchestration platform that leverages existing heterogeneous university lab PCs as worker nodes. This progress report details the system architecture, methodology, implemented features, and the current status of the experimental workload.
+
+\section{System Architecture}
+The orchestration platform is structured into three primary layers: the centralized control plane, the distributed execution environment, and the decentralized tracking mechanism.
+
+\subsection{Orchestration Control Plane}
+The central node (orchestrator) runs the dispatching engine (\texttt{dispatch.py}), which manages a thread-safe, work-stealing execution queue. It evaluates node health prior to dispatching workloads using a non-blocking SSH handshake. The fault-tolerance mechanism ensures that if a worker node drops offline or exceeds a computational boundary (e.g., a 6-hour timeout), the task is rolled back into the shared queue and reassigned to a healthy node.
+
+\subsection{Containerized Execution}
+Worker nodes operate in isolated environments using Docker. Hardware passthrough enables the utilization of varying GPUs (e.g., RTX 3060, GTX 1080 Ti) via the \texttt{--gpus all} flag. The training logic is fully containerized, ensuring that the host machine environment does not conflict with dependencies.
+
+\subsection{Decentralized Logging}
+A core component of the distributed nature of this system is the real-time logging of metrics. We utilize Firebase Firestore as a decentralized logging repository (\texttt{firebase\_logger\_v2.py}). The containerized workers push epoch-wise metrics (training loss, validation loss, accuracy) and final evaluation metrics directly to Firestore, which allows for remote monitoring of distributed runs without needing to SSH into each worker node.
+
+\section{Methodology}
+
+\subsection{Supported Datasets}
+The platform currently features a robust data ingestion pipeline (\texttt{dataset\_loader.py}) supporting several prominent medical imaging datasets:
+\begin{itemize}
+    \item \textbf{ChestX-ray14}: 14-class thorax pathology classification.
+    \item \textbf{HAM10000}: 7-class dermoscopy skin lesion classification.
+    \item \textbf{ISIC 2020}: Binary melanoma detection (highly imbalanced).
+    \item \textbf{BraTS 2021}: Brain tumor segmentation, formatted into a 4-class 2D MRI slice classification task via NIfTI preprocessing.
+    \item \textbf{CP-CHILD}: Colonoscopy polyp dataset (Normal, Polyp, Others).
+\end{itemize}
+
+\subsection{Model Architectures}
+We utilize the \texttt{timm} (PyTorch Image Models) library to flexibly instantiate and train a variety of models. The experimental matrix involves:
+\begin{itemize}
+    \item \textbf{Vision Transformers (ViT)}: \texttt{vit\_base\_patch16\_224}, \texttt{swin\_tiny\_patch4\_window7\_224}, \texttt{deit\_small\_patch16\_224}.
+    \item \textbf{CNNs}: \texttt{resnet50}, \texttt{densenet121}, \texttt{efficientnet\_b4}.
+\end{itemize}
+
+\subsection{Training Strategies}
+To maximize efficiency and robustness, the training loop (\texttt{train.py}) implements several advanced techniques:
+\begin{itemize}
+    \item \textbf{Mixed Precision Training (AMP)}: Forward passes are computed in FP16 to accelerate throughput on modern GPUs, while loss scaling prevents gradient underflow.
+    \item \textbf{Class Weighting}: To address extreme class imbalances in datasets such as ISIC 2020 and CP-CHILD, we utilize a weighted Cross-Entropy Loss function:
+    \begin{equation}
+        \mathcal{L} = - \sum_{c=1}^{C} w_c \ y_{c} \log(\hat{y}_{c})
+    \end{equation}
+    where $C$ is the number of classes, $w_c$ is the inverse frequency weight of class $c$, $y_c$ is the ground truth, and $\hat{y}_c$ is the predicted probability.
+    \item \textbf{Optimization}: We use the AdamW optimizer with a Cosine Annealing learning rate scheduler to smoothly decay the learning rate and achieve better convergence.
+    \item \textbf{Early Stopping}: Training halts if validation loss does not improve for a predefined number of epochs, thereby preventing overfitting on smaller medical datasets. Best weights are cached and restored before the final evaluation.
+\end{itemize}
+
+\section{Current Progress}
+\begin{enumerate}
+    \item \textbf{Infrastructure Complete}: The asynchronous SSH-based dispatch engine is fully operational with integrated fault-tolerance.
+    \item \textbf{Data Pipeline Validated}: The \texttt{dataset\_loader.py} successfully loads and augments data, including on-the-fly pre-processing of BraTS NIfTI volumes into 2D axial slices.
+    \item \textbf{Training Loop Stabilized}: The model-agnostic training loop reliably saves checkpoints locally and pushes detailed metrics (including multi-class F1 scores and Confusion Matrices) to Firebase.
+    \item \textbf{Initial Deployments}: We have begun queuing experimental workload tracks targeting ChestX-ray14 and HAM10000 across the active cluster nodes.
+\end{enumerate}
+
+\section{Future Work}
+In the upcoming phases, the focus will shift towards:
+\begin{itemize}
+    \item Executing the full workload matrix across all configured lab PCs.
+    \item Analyzing the performance disparities between CNNs and Transformers across the different imaging modalities.
+    \item Exploring federated learning extensions to the current orchestration paradigm to further preserve data privacy.
+\end{itemize}
+
+\section{Conclusion}
+The underlying infrastructure for the distributed medical imaging AI project is robust and functioning as designed. By coupling a fault-tolerant edge orchestration dispatcher with containerized, hardware-accelerated PyTorch training environments, we have established a scalable foundation capable of evaluating state-of-the-art vision models on large-scale clinical data.
+
+\end{document}
