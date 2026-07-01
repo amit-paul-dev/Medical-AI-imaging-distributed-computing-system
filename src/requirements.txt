@@ -22,3 +22,11 @@ nibabel>=5.0.0              # reads .nii.gz MRI volume files
 # Utilities
 tqdm>=4.65.0                # progress bars
 scikit-learn>=1.3.0         # used for train/val split utilities
+
+# Thesis Analysis & XAI
+matplotlib>=3.7.0           # For generating the thesis plots
+scipy>=1.10.0               # For the Mann-Whitney U statistical tests
+grad-cam>=1.4.8             # For XAI heatmap generation
+opencv-python-headless>=4.8.0 # For image processing in Grad-CAM (headless is better for Docker)
+psutil>=5.9.0
+fvcore>=0.1.5

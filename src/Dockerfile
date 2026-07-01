@@ -23,6 +23,10 @@ FROM pytorch/pytorch:2.7.0-cuda12.8-cudnn9-runtime
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y \
+    build-essential \
+    gcc \
+    g++ \
+    python3-dev \
     libgl1-mesa-glx \
     libglib2.0-0 \
     git \
@@ -45,6 +49,9 @@ COPY train.py          .
 COPY firebase_logger_v2.py .
 COPY local_dispatch.py  .
 COPY dataset_loader.py  .
+COPY evaluate_checkpoints.py .
+COPY explain_checkpoints.py .
+COPY thesis_analysis.py .
 
 
 # -----------------------------------------------------------------------------

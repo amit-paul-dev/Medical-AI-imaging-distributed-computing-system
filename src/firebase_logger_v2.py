@@ -110,7 +110,7 @@ class FirebaseLogger:
               f"val_acc={val_acc:.4f}")
 
 
-    def log_final(self, metrics: dict, confusion_matrix: list,
+    def log_final(self, metrics: dict, confusion_matrix,
                   training_time_mins: float):
         """
         Called once after all epochs are done and final test-set evaluation is complete.

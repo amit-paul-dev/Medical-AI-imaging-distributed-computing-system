@@ -241,7 +241,7 @@ def find_next_version(base_name: str, existing_ids: set) -> str:
     return f"{base_name}_v{v}"
 
 
-def select_collection(db, run_type: str, cli_collection: str = None) -> str:
+def select_collection(db, run_type: str, cli_collection: str | None = None) -> str:
     """
     Interactive Firestore collection name selector.
 

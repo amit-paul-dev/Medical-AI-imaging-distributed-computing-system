@@ -18,6 +18,9 @@ New in this version:
   [NEW-3] Handles new / partial / all-done collections (override or version bump).
   [NEW-4] --collection CLI flag to skip the interactive prompt.
   [NEW-5] COLLECTION_NAME injected into container env for firebase_logger.py.
+  [NEW-6] --profile_mode flag: short hardware-telemetry sprint (50 batches,
+          then exit) instead of full training, for fast VRAM/GPU profiling
+          across all 13 architectures.
 
 Usage:
     python local_dispatch.py                          # Interactive collection picker + run all
@@ -26,6 +29,8 @@ Usage:
     python local_dispatch.py --dataset ham10000       # Run only ham10000 jobs
     python local_dispatch.py --job_id job_000_...     # Run one specific job
     python local_dispatch.py --collection thesis_run1 # Skip prompt: 'thesis_run1_local'
+    python local_dispatch.py --profile_mode           # Hardware telemetry sprint only,
+                                                        # all jobs (no full training)
 
 Requirements:
     pip install firebase-admin
@@ -237,7 +242,7 @@ def find_next_version(base_name: str, existing_ids: set) -> str:
     return f"{base_name}_v{v}"
 
 
-def select_collection(db, run_type: str, cli_collection: str = None) -> str:
+def select_collection(db, run_type: str, cli_collection: str|None= None) -> str:
     """
     Interactive Firestore collection name selector.
 
@@ -376,7 +381,8 @@ def get_job_status(db, job_id: str, collection_name: str) -> str:
 # DOCKER COMMAND BUILDER
 # ===========================================================================
 
-def build_docker_command(job: dict, job_id: str, collection_name: str) -> list:
+def build_docker_command(job: dict, job_id: str, collection_name: str,
+                         profile_mode: bool = False) -> list:
     """
     Returns the docker run command as a list of strings.
     Using a list (not a string) avoids shell injection — safer than dispatch.py's
@@ -384,6 +390,9 @@ def build_docker_command(job: dict, job_id: str, collection_name: str) -> list:
 
     Volume mount : dataset path on this PC → /data inside container.
     COLLECTION_NAME: injected so firebase_logger.py writes to the correct collection.
+    profile_mode: if True, appends --profile_mode so train.py exits after 50
+                  batches of epoch 1, logging only hardware telemetry
+                  (VRAM, GPU/CPU utilization) without a full training run.
     """
     dataset_name = job["dataset"]
     dataset_path = DATASET_PATHS.get(dataset_name)
@@ -407,7 +416,7 @@ def build_docker_command(job: dict, job_id: str, collection_name: str) -> list:
     except Exception:
         log.warning("[Warning] hugging_face_token.txt not found — HF_TOKEN will be empty.")
 
-    return [
+    cmd = [
         "docker", "run",
         "--gpus",    "all",
         "--shm-size", "16g",
@@ -427,6 +436,11 @@ def build_docker_command(job: dict, job_id: str, collection_name: str) -> list:
         "--batch_size",  str(job["batch_size"]),
         "--lr",          str(job["lr"]),
     ]
+
+    if profile_mode:
+        cmd.append("--profile_mode")
+
+    return cmd
 
 
 # ===========================================================================
@@ -458,7 +472,8 @@ def show_status(jobs_with_ids: list, db, collection_name: str):
 # MAIN SEQUENTIAL DISPATCHER
 # ===========================================================================
 
-def run_all(jobs_with_ids: list, db, collection_name: str, dry_run: bool = False):
+def run_all(jobs_with_ids: list, db, collection_name: str, dry_run: bool = False,
+           profile_mode: bool = False):
     """
     Runs jobs sequentially. For each job:
       1. Check Firestore — if already "completed", skip it.
@@ -473,6 +488,12 @@ def run_all(jobs_with_ids: list, db, collection_name: str, dry_run: bool = False
     Resume behaviour:
       Stop with Ctrl+C at any time. Restart → completed jobs auto-skipped
       via Firestore status check. Never re-trains a finished job.
+
+    profile_mode:
+      When True, every job runs as a short hardware-telemetry sprint
+      (50 batches of epoch 1, then exit) instead of full training.
+      Useful for collecting VRAM/GPU-utilization numbers for all 13
+      architectures quickly without waiting on full training runs.
     """
     total         = len(jobs_with_ids)
     completed_cnt = 0
@@ -481,7 +502,7 @@ def run_all(jobs_with_ids: list, db, collection_name: str, dry_run: bool = False
     job_durations = []
 
     log.info(f"\n{'='*65}")
-    log.info(f"  LOCAL DISPATCHER STARTED")
+    log.info(f"  LOCAL DISPATCHER STARTED" + ("  [PROFILE MODE]" if profile_mode else ""))
     log.info(f"  {total} jobs queued  |  Collection: {collection_name}")
     log.info(f"  Image: {DOCKER_IMAGE}  |  Log: {LOG_FILE}")
     log.info(f"{'='*65}\n")
@@ -500,14 +521,16 @@ def run_all(jobs_with_ids: list, db, collection_name: str, dry_run: bool = False
 
         # ---- Build command -------------------------------------------------
         try:
-            cmd = build_docker_command(job, job_id, collection_name)
+            cmd = build_docker_command(job, job_id, collection_name,
+                                       profile_mode=profile_mode)
         except FileNotFoundError as e:
             log.warning(f"  ⚠  Dataset not found — skipping\n     {e}\n")
             skipped_cnt += 1
             continue
 
         cmd_str = " ".join(cmd)
-        log.info(f"  CMD: docker run --gpus all ... {job['model']} on {job['dataset']}")
+        mode_tag = " [PROFILE SPRINT]" if profile_mode else ""
+        log.info(f"  CMD: docker run --gpus all ... {job['model']} on {job['dataset']}{mode_tag}")
 
         if dry_run:
             log.info(f"  [DRY RUN] Would execute: {cmd_str}\n")
@@ -575,6 +598,12 @@ def main():
                         help="Run only jobs for this dataset, e.g. --dataset ham10000")
     parser.add_argument("--collection", type=str, default=None,
                         help="Skip interactive prompt; use this as the collection base name")
+    parser.add_argument("--profile_mode", action="store_true",
+                        help="Append --profile_mode to docker run: each job exits after "
+                             "50 batches of epoch 1, logging hardware telemetry only "
+                             "(VRAM, GPU/CPU utilization) without a full training run. "
+                             "Useful for collecting hardware numbers across all 13 "
+                             "architectures quickly.")
     args = parser.parse_args()
 
     # ---- Firebase ----------------------------------------------------------
@@ -586,22 +615,29 @@ def main():
         sys.exit(1)
 
     # ---- Collection selection ----------------------------------------------
-    if args.status and not args.collection:
-        collections = list_collections(db)
-        if not collections:
-            print("No collections found in Firestore.")
-            return
-        print("\n" + "="*68)
-        print("  ALL FIRESTORE COLLECTIONS")
-        print("="*68)
-        for col_id, total, done in collections:
-            icon = "✅" if (done == total and total > 0) else "⏳"
-            print(f"  {icon}  {col_id:<46} {done}/{total} done")
-        print("="*68)
-        collection_name = input("\n  Enter collection name to inspect (Ctrl+C to exit): ").strip()
-        if not collection_name:
-            return
+    # ---- Collection selection ----------------------------------------------
+    if args.status:
+        if args.collection:
+            # Instantly bypass prompts and target the exact local collection name
+            collection_name = f"{args.collection}_{RUN_TYPE}"
+        else:
+            # Show the collection browser so the user can interactively pick what to inspect
+            collections = list_collections(db)
+            if not collections:
+                print("No collections found in Firestore.")
+                return
+            print("\n" + "="*68)
+            print("  ALL FIRESTORE COLLECTIONS")
+            print("="*68)
+            for col_id, total, done in collections:
+                icon = "✅" if (done == total and total > 0) else "⏳"
+                print(f"  {icon}  {col_id:<46} {done}/{total} done")
+            print("="*68)
+            collection_name = input("\n  Enter collection name to inspect (Ctrl+C to exit): ").strip()
+            if not collection_name:
+                return
     else:
+        # Standard execution mode: run interactive picker or consume direct CLI flag
         collection_name = select_collection(db, RUN_TYPE, cli_collection=args.collection)
 
     # ---- Build and filter job list -----------------------------------------
@@ -628,7 +664,8 @@ def main():
         return
 
     # ---- Run ---------------------------------------------------------------
-    run_all(all_jobs, db, collection_name, dry_run=args.dry_run)
+    run_all(all_jobs, db, collection_name, dry_run=args.dry_run,
+           profile_mode=args.profile_mode)
 
 
 if __name__ == "__main__":
