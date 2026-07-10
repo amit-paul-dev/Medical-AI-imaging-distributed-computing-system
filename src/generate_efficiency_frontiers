@@ -1,0 +1,150 @@
+"""
+generate_efficiency_frontiers.py
+Generates two Efficiency Frontier scatter plots from eval_results_master_latency10k.csv:
+  1. Model Size (Parameter Count) vs Mean Accuracy
+  2. Single Image Latency vs Mean Accuracy
+
+Paths use WSL format (D:\ -> /mnt/d/)
+"""
+
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+
+# ── Paths (WSL format) ────────────────────────────────────────────────────────
+CSV_PATH   = "/mnt/d/medvit-thesis/outputs/eval_results_master_latency10k.csv"
+OUTPUT_DIR = "/mnt/d/medvit-thesis/outputs/plots/"
+# ─────────────────────────────────────────────────────────────────────────────
+
+NAME_MAP = {
+    "vit_large_patch16_224":        "vit_large",
+    "vit_base_patch16_224":         "vit_base",
+    "deit_base_patch16_224":        "deit_base",
+    "deit_small_patch16_224":       "deit_small",
+    "swin_base_patch4_window7_224": "swin_base",
+    "maxvit_tiny_tf_224":           "maxvit_tiny_tf_224",
+    "efficientvit_b2":              "efficientvit_b2",
+    "mobilenetv3_large_100":        "mobilenetv3",
+    "resnet50":                     "resnet50",
+    "resnet101":                    "resnet101",
+    "densenet121":                  "densenet121",
+    "efficientnet_b4":              "efficientnet_b4",
+    "convnext_base":                "convnext_base",
+}
+
+CNN_COLOR = "#4472C4"
+VIT_COLOR = "#C0504D"
+
+FAMILY_STYLE = {
+    "CNN": dict(color=CNN_COLOR, marker="o", s=130, zorder=5),
+    "ViT": dict(color=VIT_COLOR, marker="^", s=130, zorder=5),
+}
+
+
+def load_and_aggregate(csv_path: str) -> pd.DataFrame:
+    df = pd.read_csv(csv_path)
+    agg = (
+        df.groupby(["model", "model_family"])
+        .agg(
+            mean_accuracy=("accuracy", "mean"),
+            param_millions=("static_parameters_million", "mean"),
+            latency_single=("inference_ms_single_img_10k", "mean"),
+        )
+        .reset_index()
+    )
+    agg["label"] = agg["model"].map(NAME_MAP).fillna(agg["model"])
+    return agg
+
+
+def make_efficiency_plot(
+    agg: pd.DataFrame,
+    x_col: str,
+    xlabel: str,
+    title_prefix: str,
+    output_path: str,
+) -> None:
+    fig, ax = plt.subplots(figsize=(11, 7))
+    ax.set_facecolor("white")
+    fig.patch.set_facecolor("white")
+
+    for _, row in agg.iterrows():
+        style = FAMILY_STYLE[row["model_family"]]
+        ax.scatter(
+            row[x_col],
+            row["mean_accuracy"],
+            color=style["color"],
+            marker=style["marker"],
+            s=style["s"],
+            zorder=style["zorder"],
+            edgecolors="none",
+        )
+        ax.annotate(
+            row["label"],
+            xy=(row[x_col], row["mean_accuracy"]),
+            xytext=(5, 3),
+            textcoords="offset points",
+            fontsize=8.5,
+            color="#222222",
+        )
+
+    ax.set_xlabel(xlabel, fontsize=12)
+    ax.set_ylabel("Mean Accuracy (across all 5 datasets)  ↑ better", fontsize=12)
+    ax.set_title(
+        f"Efficiency Frontier: {title_prefix} vs Classification Performance\n"
+        "(top-left = most parameter-efficient)",
+        fontsize=13,
+        fontweight="bold",
+    )
+
+    ax.grid(axis="both", linestyle="--", linewidth=0.6, color="#cccccc", alpha=0.8)
+    ax.set_axisbelow(True)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    legend_elements = [
+        Line2D([0], [0], marker="o", color="w", markerfacecolor=CNN_COLOR,
+               markersize=10, label="CNN"),
+        Line2D([0], [0], marker="^", color="w", markerfacecolor=VIT_COLOR,
+               markersize=10, label="ViT"),
+    ]
+    ax.legend(
+        handles=legend_elements,
+        title="Architecture Family",
+        title_fontsize=10,
+        fontsize=10,
+        loc="upper left",
+        frameon=True,
+        framealpha=0.9,
+        edgecolor="#aaaaaa",
+    )
+
+    plt.tight_layout()
+    plt.savefig(output_path, dpi=150, bbox_inches="tight")
+    plt.close()
+    print(f"Saved -> {output_path}")
+
+
+def main():
+    agg = load_and_aggregate(CSV_PATH)
+
+    # Plot 1 — Parameter Count on x-axis
+    make_efficiency_plot(
+        agg,
+        x_col="param_millions",
+        xlabel="Parameter Count (Millions)  ->  larger model",
+        title_prefix="Model Size",
+        output_path=OUTPUT_DIR + "plot_efficiency_frontier_params.png",
+    )
+
+    # Plot 2 — Single Image Latency on x-axis
+    make_efficiency_plot(
+        agg,
+        x_col="latency_single",
+        xlabel="Single Image Latency (ms)  ->  slower model",
+        title_prefix="Single Image Latency",
+        output_path=OUTPUT_DIR + "plot_efficiency_frontier_latency.png",
+    )
+
+
+if __name__ == "__main__":
+    main()
