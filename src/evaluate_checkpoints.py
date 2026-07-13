@@ -83,7 +83,7 @@ NUM_WORKERS  = 4
 IMG_SIZE     = 224
 
 # Output paths
-CSV_OUTPUT   = "/mnt/d/medvit-thesis/outputs/eval_results_master.csv"
+CSV_OUTPUT   = "/mnt/d/medvit-thesis/outputs/eval_results_master_2.csv"
 
 
 # ===========================================================================
